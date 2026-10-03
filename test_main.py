@@ -1,4 +1,5 @@
 import io
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +41,8 @@ def test_algorithms():
     res = client.get("/algorithms")
     assert res.status_code == 200
     body = res.json()
-    assert body["default"] == "nearest-neighbor"
+    assert body["default"] == "lanczos"
+    assert body["default_pixel_size"] == 12
     assert {a["id"] for a in body["algorithms"]} == set(main.ALGORITHMS)
 
 
@@ -63,6 +65,78 @@ def test_pixelize_jpeg_grayscale():
     out = Image.open(io.BytesIO(res.content)).convert("RGBA")
     r, g, b, _ = out.getpixel((10, 10))
     assert r == g == b
+
+
+def test_pixelize_mpo_jpeg():
+    # Phone cameras often write multi-picture JPEGs, which Pillow reports as MPO
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(
+        buf, format="MPO", save_all=True, append_images=[Image.new("RGB", (20, 15), "blue")]
+    )
+    res = post(buf.getvalue(), filename="photo.jpg")
+    assert res.status_code == 200, res.text
+    assert Image.open(io.BytesIO(res.content)).size == (40, 30)
+
+
+@pytest.mark.parametrize("fmt,filename", [("HEIF", "IMG_0001.HEIC"), ("AVIF", "photo.avif"), ("WEBP", "photo.webp")])
+def test_pixelize_modern_formats(fmt, filename):
+    res = post(make_image(fmt), filename=filename)
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"] == "image/png"
+    assert Image.open(io.BytesIO(res.content)).size == (64, 48)
+
+
+def test_pixelize_logs_metadata_and_timing(caplog):
+    caplog.set_level(logging.INFO, logger="pixora-web")
+    res = post(make_image("HEIF"), filename="IMG_0001.HEIC")
+    assert res.status_code == 200
+    assert int(res.headers["X-Process-Time-Ms"]) >= 0
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("pixelized"))
+    assert "IMG_0001.HEIC" in line
+    assert "'format': 'HEIF'" in line and "'size': '64x48'" in line
+    assert "'format': 'PNG'" in line
+    assert "'algorithm': 'lanczos'" in line and "'pixel_size': 12" in line
+    assert "'total':" in line
+
+
+def test_rejections_are_logged(caplog):
+    caplog.set_level(logging.WARNING, logger="pixora-web")
+    post(b"hello world", filename="notes.txt")
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("cannot decode notes.txt" in m for m in messages)
+    assert any(m.startswith("rejected notes.txt (400)") for m in messages)
+
+
+def test_missing_upload_is_logged(caplog):
+    caplog.set_level(logging.WARNING, logger="pixora-web")
+    res = client.post("/pixelize", data={"algorithm": "lanczos"})
+    assert res.status_code == 422
+    assert "upload" in res.json()["error"]
+    assert any("rejected request (422)" in r.getMessage() for r in caplog.records)
+
+
+def test_unhandled_error_returns_json(monkeypatch, caplog):
+    def boom(*args, **kwargs):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(main, "pixelize", boom)
+    res = TestClient(main.app, raise_server_exceptions=False).post(
+        "/pixelize", files={"upload": ("x.png", make_image())}
+    )
+    assert res.status_code == 500
+    assert res.json() == {"error": "internal server error"}
+    assert any("kaboom" in r.getMessage() for r in caplog.records)
+
+
+def test_pixelize_applies_exif_orientation():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90 CW
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, format="JPEG", exif=exif)
+    res = post(buf.getvalue(), filename="photo.jpg")
+    assert res.status_code == 200, res.text
+    assert Image.open(io.BytesIO(res.content)).size == (30, 40)
+    assert res.headers["X-Image-Width"] == "30"
 
 
 def test_unknown_algorithm():
@@ -102,8 +176,3 @@ def test_too_many_pixels(monkeypatch):
     res = post(make_image())
     assert res.status_code == 413
     assert "megapixel" in res.json()["error"]
-
-
-def test_missing_upload():
-    res = client.post("/pixelize", data={"algorithm": "lanczos"})
-    assert res.status_code == 422

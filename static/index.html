@@ -135,8 +135,8 @@
   <section class="panel">
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose an image">
       <strong>Drop an image here, click to browse, or paste</strong>
-      <span id="limits">PNG, JPEG, WebP, GIF or BMP</span>
-      <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
+      <span id="limits">PNG, JPEG, HEIC, WebP, AVIF, GIF or BMP</span>
+      <input type="file" id="file" accept="image/*,.heic,.heif,.avif">
     </div>
 
     <div class="controls">
@@ -146,8 +146,8 @@
       </label>
       <label class="field">Pixel size
         <span class="size-row">
-          <input type="range" id="sizeRange" min="1" max="64" value="8" aria-label="Pixel size slider">
-          <input type="number" id="sizeNum" min="1" max="256" value="8" aria-label="Pixel size">
+          <input type="range" id="sizeRange" min="1" max="64" value="12" aria-label="Pixel size slider">
+          <input type="number" id="sizeNum" min="1" max="256" value="12" aria-label="Pixel size">
         </span>
       </label>
       <label class="check"><input type="checkbox" id="grayscale"> Grayscale</label>
@@ -159,7 +159,10 @@
   <section class="results" id="results" hidden>
     <div class="panel">
       <h2>Original <small id="origName"></small></h2>
-      <div class="stage"><img id="origImg" alt="Original image"></div>
+      <div class="stage">
+        <img id="origImg" alt="Original image">
+        <div class="busy" id="noPreview" hidden>No browser preview for this format</div>
+      </div>
       <div class="stats"><span>Size <b id="origSize">-</b></span><span>Dimensions <b id="origDims">-</b></span></div>
     </div>
     <div class="panel">
@@ -211,18 +214,25 @@
     });
     algoDesc.textContent = descriptions[algoSel.value] || '';
     sizeNum.max = cfg.max_pixel_size;
-    $('limits').textContent = `PNG, JPEG, WebP, GIF or BMP · up to ${cfg.max_upload_mb}MB, ${cfg.max_megapixels} megapixels`;
+    sizeNum.value = sizeRange.value = cfg.default_pixel_size;
+    $('limits').textContent = `PNG, JPEG, HEIC, WebP, AVIF, GIF or BMP · up to ${cfg.max_upload_mb}MB, ${cfg.max_megapixels} megapixels`;
     $('ver').textContent = 'v' + cfg.pixora_version;
   }).catch(() => showError('Could not load algorithms from the server.'));
 
   function setFile(file) {
     if (!file) return;
-    if (!file.type.startsWith('image/')) { showError('Please choose an image file.'); return; }
+    // HEIC files often come with an empty MIME type, so let the server decide
+    if (file.type && !file.type.startsWith('image/')) { showError('Please choose an image file.'); return; }
     if (file.size > config.max_upload_mb * 1024 * 1024) { showError(`File is larger than ${config.max_upload_mb}MB.`); return; }
     currentFile = file;
     if (origUrl) URL.revokeObjectURL(origUrl);
     origUrl = URL.createObjectURL(file);
+    $('origDims').textContent = '-';
+    $('noPreview').hidden = true;
+    origImg.hidden = false;
     origImg.onload = () => { $('origDims').textContent = origImg.naturalWidth + ' × ' + origImg.naturalHeight; };
+    // e.g. HEIC outside Safari: the server can still decode it
+    origImg.onerror = () => { origImg.hidden = true; $('noPreview').hidden = false; };
     origImg.src = origUrl;
     $('origName').textContent = file.name || 'pasted image';
     $('origSize').textContent = fmtBytes(file.size);
@@ -252,6 +262,9 @@
         throw new Error(msg);
       }
       outBlob = await res.blob();
+      if (origImg.hidden) {
+        $('origDims').textContent = res.headers.get('X-Image-Width') + ' × ' + res.headers.get('X-Image-Height');
+      }
       if (outUrl) URL.revokeObjectURL(outUrl);
       outUrl = URL.createObjectURL(outBlob);
       outImg.src = outUrl;

@@ -7,7 +7,7 @@ Pixora Web wraps the [pixora](https://github.com/sepandhaghighi/pixora) Python l
 ## Features
 
 - Drag & drop, click to browse, or paste an image from the clipboard
-- PNG, JPEG, WebP, GIF and BMP input; PNG output
+- PNG, JPEG (including phone multi-picture JPEGs), WebP, GIF and BMP input; PNG output, EXIF rotation applied
 - All 7 pixora algorithms: `nearest-neighbor`, `bilinear`, `bicubic`, `lanczos`, `mean-block`, `median-block`, `mode-block`
 - Adjustable pixel size (1–256) and grayscale, with live preview as you change settings
 - Side-by-side comparison, one-click PNG download
@@ -28,7 +28,7 @@ This repo has a [`.dollardeploy.yml`](.dollardeploy.yml) with everything needed 
 | Main port     | `8000`                                                   |
 | Health check  | `/health`                                                |
 
-The app listens on `APP_LISTEN_HOSTNAME` (`127.0.0.1` on DollarDeploy), so it's only reachable through DollarDeploy's TLS reverse proxy.
+The app listens on `127.0.0.1` by default, so it's only reachable through DollarDeploy's TLS reverse proxy.
 
 To list it in the one-click catalog at https://dollardeploy.com/r, copy `.dollardeploy.yml` to `pixora/.dollardeploy.yml` in [dollardeploy/templates](https://github.com/dollardeploy/templates) and open a PR.
 
@@ -52,8 +52,8 @@ make dev    # auto-reload
 | Field        | Default            | Description                                   |
 | ------------ | ------------------ | --------------------------------------------- |
 | `upload`     | *(required)*       | Image file                                    |
-| `algorithm`  | `nearest-neighbor` | One of the algorithms listed above            |
-| `pixel_size` | `8`                | Block size in pixels, 1–256                   |
+| `algorithm`  | `lanczos`          | One of the algorithms listed above            |
+| `pixel_size` | `12`               | Block size in pixels, 1–256                   |
 | `grayscale`  | `false`            | Convert the result to grayscale               |
 
 On success it returns the `image/png` bytes, with `X-Image-Width` and `X-Image-Height` headers. On failure it returns `{"error": "..."}` with status 400, 413 or 422.
@@ -78,7 +78,7 @@ Lists the available algorithms, the default and the server limits.
 | Variable         | Default   | Description                               |
 | ---------------- | --------- | ----------------------------------------- |
 | `PORT`           | `8000`    | HTTP port                                 |
-| `HOST`           | `0.0.0.0` | Listen address (falls back to `APP_LISTEN_HOSTNAME`) |
+| `HOST`           | `127.0.0.1` | Listen address (falls back to `APP_LISTEN_HOSTNAME`); use `0.0.0.0` to expose directly |
 | `MAX_UPLOAD_MB`  | `10`      | Max upload size                           |
 | `MAX_MEGAPIXELS` | `16`      | Max image resolution (width × height)     |
 
