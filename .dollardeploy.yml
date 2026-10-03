@@ -15,7 +15,7 @@ tags:
   - oss
 deployTime: ~2 minutes
 requirements:
-  memory: 512
+  memory: 2048
   cpu: 1
   storage: 5
 postLaunchNote: |
@@ -30,7 +30,9 @@ app:
   mainPort: 8000
   env:
     PORT: 8000
-    MAX_UPLOAD_MB: 10
+    MAX_UPLOAD_MB: 40
+    MAX_INPUT_MEGAPIXELS: 50
     MAX_MEGAPIXELS: 16
+    MAX_CONCURRENT: 2
     APP_HEALTHCHECK_ENABLE: 1
     APP_HEALTHCHECK_PATH: /health

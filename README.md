@@ -13,7 +13,8 @@ Pixora Web wraps the [pixora](https://github.com/sepandhaghighi/pixora) Python l
 - Side-by-side comparison, one-click PNG download
 - Light/dark theme, mobile friendly
 - REST API with OpenAPI docs at `/docs`
-- Upload size and megapixel limits to keep the server healthy
+- Full-resolution phone photos up to 50 MP (e.g. iPhone 17 Pro 48 MP); anything above 16 MP is scaled down before pixelizing
+- Upload, resolution and concurrency limits to keep the server healthy
 
 ## Deploy with DollarDeploy
 
@@ -56,7 +57,7 @@ make dev    # auto-reload
 | `pixel_size` | `12`               | Block size in pixels, 1–256                   |
 | `grayscale`  | `false`            | Convert the result to grayscale               |
 
-On success it returns the `image/png` bytes, with `X-Image-Width` and `X-Image-Height` headers. On failure it returns `{"error": "..."}` with status 400, 413 or 422.
+On success it returns the `image/png` bytes. The `X-Image-Width`/`X-Image-Height` headers give the output size, `X-Original-Width`/`X-Original-Height` the input size (after EXIF rotation), and `X-Process-Time-Ms` the server time. On failure it returns `{"error": "..."}` with status 400, 413 or 422.
 
 ```bash
 curl -F upload=@photo.jpg -F algorithm=mode-block -F pixel_size=12 \
@@ -79,10 +80,14 @@ Lists the available algorithms, the default and the server limits.
 | ---------------- | --------- | ----------------------------------------- |
 | `PORT`           | `8000`    | HTTP port                                 |
 | `HOST`           | `127.0.0.1` | Listen address (falls back to `APP_LISTEN_HOSTNAME`); use `0.0.0.0` to expose directly |
-| `MAX_UPLOAD_MB`  | `10`      | Max upload size                           |
-| `MAX_MEGAPIXELS` | `16`      | Max image resolution (width × height)     |
+| `MAX_UPLOAD_MB`  | `40`      | Max upload size                           |
+| `MAX_INPUT_MEGAPIXELS` | `50` | Largest accepted input resolution (width × height) |
+| `MAX_MEGAPIXELS` | `16`      | Inputs above this are scaled down before pixelizing |
+| `MAX_CONCURRENT` | `2`       | Conversions running at once; others wait  |
 
 The block algorithms (`mean-block`, `median-block`, `mode-block`) run in pure Python. They take about 0.5s per 4 megapixels, so raise `MAX_MEGAPIXELS` with care.
+
+A 48 MP photo takes about 0.6s (JPEG) to 2s (HEIC) with `lanczos` and 2.5–4s with the block algorithms. Decoding a 48 MP HEIC needs about 0.6 GB of RAM, so plan for roughly 1 GB per concurrent conversion.
 
 ## License
 

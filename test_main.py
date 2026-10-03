@@ -172,7 +172,59 @@ def test_upload_too_large(monkeypatch):
 
 
 def test_too_many_pixels(monkeypatch):
-    monkeypatch.setattr(main, "MAX_PIXELS", 100)
+    monkeypatch.setattr(main, "MAX_INPUT_PIXELS", 100)
     res = post(make_image())
     assert res.status_code == 413
     assert "megapixel" in res.json()["error"]
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG", "HEIF"])
+def test_large_image_is_scaled_down(monkeypatch, fmt):
+    monkeypatch.setattr(main, "MAX_PIXELS", 768)  # 64x48 = 3072 px -> half size
+    res = post(make_image(fmt), filename="big." + fmt.lower())
+    assert res.status_code == 200, res.text
+    assert Image.open(io.BytesIO(res.content)).size == (32, 24)
+    assert (res.headers["X-Image-Width"], res.headers["X-Image-Height"]) == ("32", "24")
+    assert (res.headers["X-Original-Width"], res.headers["X-Original-Height"]) == ("64", "48")
+
+
+def test_rotated_large_image_reports_oriented_size(monkeypatch):
+    monkeypatch.setattr(main, "MAX_PIXELS", 300)  # 40x30 = 1200 px -> half size
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90 CW
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, format="JPEG", exif=exif)
+    res = post(buf.getvalue(), filename="photo.jpg")
+    assert res.status_code == 200, res.text
+    assert Image.open(io.BytesIO(res.content)).size == (15, 20)
+    assert (res.headers["X-Original-Width"], res.headers["X-Original-Height"]) == ("30", "40")
+
+
+def test_concurrent_conversions_are_capped(monkeypatch):
+    import threading
+    import time
+
+    real_pixelize = main.pixelize
+    active, peak, lock = 0, 0, threading.Lock()
+
+    def slow_pixelize(*args, **kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.05)
+        with lock:
+            active -= 1
+        return real_pixelize(*args, **kwargs)
+
+    monkeypatch.setattr(main, "pixelize", slow_pixelize)
+    monkeypatch.setattr(main, "CONVERSION_SLOTS", threading.BoundedSemaphore(2))
+    data = make_image()
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(post(data).status_code)) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results == [200] * 6
+    assert peak == 2

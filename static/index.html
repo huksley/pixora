@@ -95,7 +95,8 @@
   .msg.err { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-ink); }
 
   .results { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  @media (max-width: 720px) { .results { grid-template-columns: 1fr; } }
+  /* On mobile show the pixel art first, the original below it */
+  @media (max-width: 720px) { .results { grid-template-columns: 1fr; } .results .original { order: 1; } }
   .results .panel { margin-bottom: 0; display: flex; flex-direction: column; }
   .results h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; display: flex; justify-content: space-between; gap: 8px; }
   .results h2 small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
@@ -157,7 +158,7 @@
   <div class="msg err" id="error" role="alert" hidden></div>
 
   <section class="results" id="results" hidden>
-    <div class="panel">
+    <div class="panel original">
       <h2>Original <small id="origName"></small></h2>
       <div class="stage">
         <img id="origImg" alt="Original image">
@@ -171,7 +172,10 @@
         <img id="outImg" alt="Pixelized image">
         <div class="busy" id="busy" hidden><span class="blink">PIXELIZING…</span></div>
       </div>
-      <div class="stats"><span>Size <b id="outSize">-</b></span><span>Format <b>PNG</b></span></div>
+      <div class="stats">
+        <span>Size <b id="outSize">-</b></span><span>Dimensions <b id="outDims">-</b></span><span>Format <b>PNG</b></span>
+        <span id="scaledNote" hidden>Scaled down from <b id="scaledFrom"></b></span>
+      </div>
       <div class="actions">
         <button class="btn" id="download" disabled>Download PNG</button>
         <button class="btn ghost" id="reset">New image</button>
@@ -215,7 +219,8 @@
     algoDesc.textContent = descriptions[algoSel.value] || '';
     sizeNum.max = cfg.max_pixel_size;
     sizeNum.value = sizeRange.value = cfg.default_pixel_size;
-    $('limits').textContent = `PNG, JPEG, HEIC, WebP, AVIF, GIF or BMP · up to ${cfg.max_upload_mb}MB, ${cfg.max_megapixels} megapixels`;
+    $('limits').textContent = `PNG, JPEG, HEIC, WebP, AVIF, GIF or BMP · up to ${cfg.max_upload_mb}MB, ${cfg.max_input_megapixels} MP`
+      + ` (larger than ${cfg.max_megapixels} MP is scaled down)`;
     $('ver').textContent = 'v' + cfg.pixora_version;
   }).catch(() => showError('Could not load algorithms from the server.'));
 
@@ -263,12 +268,17 @@
       }
       outBlob = await res.blob();
       if (origImg.hidden) {
-        $('origDims').textContent = res.headers.get('X-Image-Width') + ' × ' + res.headers.get('X-Image-Height');
+        $('origDims').textContent = res.headers.get('X-Original-Width') + ' × ' + res.headers.get('X-Original-Height');
       }
       if (outUrl) URL.revokeObjectURL(outUrl);
       outUrl = URL.createObjectURL(outBlob);
       outImg.src = outUrl;
       $('outSize').textContent = fmtBytes(outBlob.size);
+      const w = res.headers.get('X-Image-Width'), h = res.headers.get('X-Image-Height');
+      const ow = res.headers.get('X-Original-Width'), oh = res.headers.get('X-Original-Height');
+      $('outDims').textContent = w + ' × ' + h;
+      $('scaledFrom').textContent = ow + ' × ' + oh;
+      $('scaledNote').hidden = w === ow && h === oh;
       $('timing').textContent = Math.round(performance.now() - started) + ' ms';
       downloadBtn.disabled = false;
     } catch (e) {

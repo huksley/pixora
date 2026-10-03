@@ -3,6 +3,7 @@
 import io
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -24,11 +25,17 @@ from pixora import (
 )
 from pixora import __version__ as PIXORA_VERSION
 
-MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "40"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+# Largest accepted input; 50 MP covers 48 MP phone cameras (iPhone 17 Pro: 8064x6048)
+MAX_INPUT_MEGAPIXELS = float(os.getenv("MAX_INPUT_MEGAPIXELS", "50"))
+MAX_INPUT_PIXELS = int(MAX_INPUT_MEGAPIXELS * 1_000_000)
+# Larger inputs are scaled down to this before pixelizing, bounding time and memory
 MAX_MEGAPIXELS = float(os.getenv("MAX_MEGAPIXELS", "16"))
 MAX_PIXELS = int(MAX_MEGAPIXELS * 1_000_000)
 MAX_PIXEL_SIZE = 256
+# A 48 MP HEIC needs ~0.6 GB to decode, so only run a few conversions at once
+MAX_CONCURRENT = int(os.getenv("MAX_CONCURRENT", "2"))
 ORIENTATION_TAG = 0x0112
 # MPO is the multi-picture JPEG variant written by many phones and cameras,
 # HEIF is the iPhone camera format (.heic), decoded via pillow-heif
@@ -37,7 +44,9 @@ ACCEPTED_FORMATS = {"PNG", "JPEG", "MPO", "WEBP", "GIF", "BMP", "HEIF", "AVIF"}
 register_heif_opener()
 
 # Refuse to decode anything far beyond our own limit (decompression bombs).
-Image.MAX_IMAGE_PIXELS = MAX_PIXELS * 2
+Image.MAX_IMAGE_PIXELS = MAX_INPUT_PIXELS * 2
+
+CONVERSION_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT)
 
 ALGORITHMS = {
     "nearest-neighbor": (NearestNeighbor, "Nearest-neighbor resampling, crisp and fast"),
@@ -94,6 +103,7 @@ def algorithms() -> dict:
         "algorithms": [{"id": key, "description": desc} for key, (_, desc) in ALGORITHMS.items()],
         "max_upload_mb": MAX_UPLOAD_MB,
         "max_megapixels": MAX_MEGAPIXELS,
+        "max_input_megapixels": MAX_INPUT_MEGAPIXELS,
         "default_pixel_size": DEFAULT_PIXEL_SIZE,
         "max_pixel_size": MAX_PIXEL_SIZE,
         "pixora_version": PIXORA_VERSION,
@@ -120,6 +130,22 @@ def pixelize_handler(
     if len(data) > MAX_UPLOAD_BYTES:
         return error(f"file exceeds {MAX_UPLOAD_MB}MB upload limit", 413, name)
 
+    queued = time.perf_counter()
+    with CONVERSION_SLOTS:
+        return convert(name, data, upload.content_type, algorithm, pixel_size, grayscale, started, queued)
+
+
+def convert(
+    name: str | None,
+    data: bytes,
+    content_type: str | None,
+    algorithm: str,
+    pixel_size: int,
+    grayscale: bool,
+    started: float,
+    queued: float,
+) -> Response:
+    acquired = time.perf_counter()
     try:
         image = Image.open(io.BytesIO(data))
         source = {
@@ -127,7 +153,7 @@ def pixelize_handler(
             "mode": image.mode,
             "size": f"{image.width}x{image.height}",
             "bytes": len(data),
-            "content_type": upload.content_type,
+            "content_type": content_type,
             "frames": getattr(image, "n_frames", 1),
             "orientation": image.getexif().get(ORIENTATION_TAG, 1),
         }
@@ -135,13 +161,23 @@ def pixelize_handler(
             return error(
                 f"unsupported image format {image.format}, expected PNG, JPEG, HEIC, WEBP, AVIF, GIF or BMP", 400, name
             )
-        width, height = image.size
-        if width * height > MAX_PIXELS:
-            return error(f"image is {width}x{height}, larger than the {MAX_MEGAPIXELS:g} megapixel limit", 413, name)
+        original_width, original_height = image.size
+        if original_width * original_height > MAX_INPUT_PIXELS:
+            return error(
+                f"image is {original_width}x{original_height}, larger than the {MAX_INPUT_MEGAPIXELS:g} megapixel limit",
+                413,
+                name,
+            )
+        if original_width * original_height > MAX_PIXELS:
+            scale = (MAX_PIXELS / (original_width * original_height)) ** 0.5
+            # thumbnail() keeps the aspect ratio and lets JPEG decode at a reduced scale (draft mode)
+            image.thumbnail((int(original_width * scale), int(original_height * scale)), Image.Resampling.LANCZOS)
         image = ImageOps.exif_transpose(image).convert("RGBA")
         width, height = image.size
+        if source["orientation"] in (5, 6, 7, 8):  # rotated by 90 degrees
+            original_width, original_height = original_height, original_width
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:
-        log.warning("cannot decode %s (%d bytes, content-type %s): %r", name, len(data), upload.content_type, exc)
+        log.warning("cannot decode %s (%d bytes, content-type %s): %r", name, len(data), content_type, exc)
         return error("invalid or unsupported image file", 400, name)
     decoded = time.perf_counter()
 
@@ -163,9 +199,15 @@ def pixelize_handler(
         name,
         source,
         {"format": "PNG", "mode": result.mode, "size": f"{result.width}x{result.height}", "bytes": len(body)},
-        {"algorithm": algorithm, "pixel_size": pixel_size, "grayscale": grayscale},
         {
-            "decode": round((decoded - started) * 1000, 1),
+            "algorithm": algorithm,
+            "pixel_size": pixel_size,
+            "grayscale": grayscale,
+            "scaled": (width, height) != (original_width, original_height),
+        },
+        {
+            "wait": round((acquired - queued) * 1000, 1),
+            "decode": round((decoded - acquired) * 1000, 1),
             "pixelize": round((converted - decoded) * 1000, 1),
             "encode": round((finished - converted) * 1000, 1),
             "total": round(total_ms, 1),
@@ -177,6 +219,8 @@ def pixelize_handler(
         headers={
             "X-Image-Width": str(width),
             "X-Image-Height": str(height),
+            "X-Original-Width": str(original_width),
+            "X-Original-Height": str(original_height),
             "X-Process-Time-Ms": f"{total_ms:.0f}",
         },
     )
