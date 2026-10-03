@@ -1,0 +1,36 @@
+id: pixora
+name: Pixora
+intro: Turn any image into retro pixel art. Web UI and HTTP API powered by the pixora Python library.
+description: |
+  Self-hosted pixel art converter wrapping [pixora](https://github.com/sepandhaghighi/pixora).
+
+  - Drag & drop, browse or paste an image (PNG, JPEG, WebP, GIF, BMP)
+  - 7 algorithms: nearest-neighbor, bilinear, bicubic, lanczos, mean-block, median-block, mode-block
+  - Adjustable pixel size and grayscale, live preview, PNG download
+  - Simple HTTP API: `POST /pixelize` returns the PNG, OpenAPI docs at `/docs`
+logo: https://raw.githubusercontent.com/sepandhaghighi/pixora/main/otherfiles/logo.png
+tags:
+  - python
+  - image
+  - oss
+deployTime: ~2 minutes
+requirements:
+  memory: 512
+  cpu: 1
+  storage: 5
+postLaunchNote: |
+  Open ${APP_URL} and drop an image to pixelize it.
+  API: `curl -F upload=@image.png -F pixel_size=12 ${APP_URL}/pixelize -o pixel.png`
+app:
+  type: native
+  repositoryUrl: https://github.com/huksley/pixora
+  sourceBranch: main
+  buildCmd: command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$PATH"; uv sync --frozen --no-dev
+  startCmd: uv run --frozen --no-dev main.py
+  mainPort: 8000
+  env:
+    PORT: 8000
+    MAX_UPLOAD_MB: 10
+    MAX_MEGAPIXELS: 16
+    APP_HEALTHCHECK_ENABLE: 1
+    APP_HEALTHCHECK_PATH: /health

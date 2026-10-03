@@ -1,0 +1,18 @@
+[project]
+name = "pixora-web"
+version = "0.1.0"
+description = "Web UI and HTTP API for converting images into pixel art with pixora"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pixora>=0.4",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "python-multipart>=0.0.20",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.28",
+]

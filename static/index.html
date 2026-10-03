@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixora — Pixel Art Converter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Crect width='2' height='2' fill='%23ff5f87'/%3E%3Crect x='2' width='2' height='2' fill='%23ffd166'/%3E%3Crect y='2' width='2' height='2' fill='%2306d6a0'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%23118ab2'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --panel: #ffffff;
+    --ink: #1d1b26;
+    --muted: #6b6878;
+    --line: #1d1b26;
+    --accent: #ff5f87;
+    --accent-ink: #ffffff;
+    --ok: #06a77d;
+    --err-bg: #ffe3e8;
+    --err-ink: #9b1237;
+    --check-a: #e9e6df;
+    --check-b: #f7f5f0;
+    --shadow: 4px 4px 0 var(--line);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15131c;
+      --panel: #1f1c29;
+      --ink: #f1eefa;
+      --muted: #a29fb3;
+      --line: #f1eefa;
+      --accent: #ff5f87;
+      --accent-ink: #15131c;
+      --ok: #3ee0a8;
+      --err-bg: #3b1622;
+      --err-ink: #ffb3c4;
+      --check-a: #26232f;
+      --check-b: #2d2a38;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    padding: 24px 16px 48px;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; flex-wrap: wrap; }
+  .logo { width: 40px; height: 40px; display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--line); box-shadow: var(--shadow); }
+  .logo i:nth-child(1) { background: #ff5f87; } .logo i:nth-child(2) { background: #ffd166; }
+  .logo i:nth-child(3) { background: #06d6a0; } .logo i:nth-child(4) { background: #118ab2; }
+  h1 { font-size: 1.6rem; letter-spacing: 0.02em; }
+  header p { color: var(--muted); font-size: 0.9rem; flex-basis: 100%; }
+  @media (min-width: 640px) { header p { flex-basis: auto; margin-left: auto; } }
+
+  .panel { background: var(--panel); border: 2px solid var(--line); box-shadow: var(--shadow); padding: 20px; margin-bottom: 24px; }
+
+  .drop {
+    border: 2px dashed var(--muted); padding: 36px 16px; text-align: center; cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .drop:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .drop strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
+  .drop span { color: var(--muted); font-size: 0.85rem; }
+  .drop input { display: none; }
+
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 24px; margin-top: 20px; align-items: end; }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  select, input[type=number] {
+    font: inherit; font-size: 0.95rem; color: var(--ink); background: var(--bg);
+    border: 2px solid var(--line); padding: 8px 10px; border-radius: 0; text-transform: none; letter-spacing: 0;
+  }
+  .size-row { display: flex; gap: 10px; align-items: center; }
+  .size-row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .size-row input[type=number] { width: 76px; }
+  .check { display: flex; gap: 10px; align-items: center; font-size: 0.95rem; cursor: pointer; padding-bottom: 10px; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .algo-desc { color: var(--muted); font-size: 0.8rem; text-transform: none; letter-spacing: 0; min-height: 1.2em; }
+
+  .btn {
+    font: inherit; font-weight: 700; cursor: pointer; border: 2px solid var(--line);
+    background: var(--accent); color: var(--accent-ink); padding: 10px 18px; box-shadow: 3px 3px 0 var(--line);
+    transition: transform .05s, box-shadow .05s;
+  }
+  .btn:active { transform: translate(3px, 3px); box-shadow: none; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; box-shadow: 3px 3px 0 var(--line); }
+  .btn.ghost { background: var(--panel); color: var(--ink); }
+
+  .msg { padding: 12px 14px; border: 2px solid var(--line); margin-bottom: 24px; }
+  .msg.err { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-ink); }
+
+  .results { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 720px) { .results { grid-template-columns: 1fr; } }
+  .results .panel { margin-bottom: 0; display: flex; flex-direction: column; }
+  .results h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; display: flex; justify-content: space-between; gap: 8px; }
+  .results h2 small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .stage {
+    position: relative; display: grid; place-items: center; min-height: 220px; flex: 1;
+    background-color: var(--check-b);
+    background-image:
+      linear-gradient(45deg, var(--check-a) 25%, transparent 25%, transparent 75%, var(--check-a) 75%),
+      linear-gradient(45deg, var(--check-a) 25%, transparent 25%, transparent 75%, var(--check-a) 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px;
+    border: 2px solid var(--line);
+  }
+  .stage img { max-width: 100%; max-height: 520px; display: block; image-rendering: pixelated; }
+  .stage .busy {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--panel) 70%, transparent); font-weight: 700;
+  }
+  .blink { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .stats { margin-top: 12px; font-size: 0.85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .stats b { color: var(--ink); font-weight: 600; }
+  .actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+  footer { margin-top: 32px; color: var(--muted); font-size: 0.8rem; text-align: center; }
+  footer a { color: inherit; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <h1>Pixora</h1>
+    <p>Turn any image into retro pixel art.</p>
+  </header>
+
+  <section class="panel">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose an image">
+      <strong>Drop an image here, click to browse, or paste</strong>
+      <span id="limits">PNG, JPEG, WebP, GIF or BMP</span>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
+    </div>
+
+    <div class="controls">
+      <label class="field">Algorithm
+        <select id="algorithm"></select>
+        <span class="algo-desc" id="algoDesc"></span>
+      </label>
+      <label class="field">Pixel size
+        <span class="size-row">
+          <input type="range" id="sizeRange" min="1" max="64" value="8" aria-label="Pixel size slider">
+          <input type="number" id="sizeNum" min="1" max="256" value="8" aria-label="Pixel size">
+        </span>
+      </label>
+      <label class="check"><input type="checkbox" id="grayscale"> Grayscale</label>
+    </div>
+  </section>
+
+  <div class="msg err" id="error" role="alert" hidden></div>
+
+  <section class="results" id="results" hidden>
+    <div class="panel">
+      <h2>Original <small id="origName"></small></h2>
+      <div class="stage"><img id="origImg" alt="Original image"></div>
+      <div class="stats"><span>Size <b id="origSize">-</b></span><span>Dimensions <b id="origDims">-</b></span></div>
+    </div>
+    <div class="panel">
+      <h2>Pixel art <small id="timing"></small></h2>
+      <div class="stage">
+        <img id="outImg" alt="Pixelized image">
+        <div class="busy" id="busy" hidden><span class="blink">PIXELIZING…</span></div>
+      </div>
+      <div class="stats"><span>Size <b id="outSize">-</b></span><span>Format <b>PNG</b></span></div>
+      <div class="actions">
+        <button class="btn" id="download" disabled>Download PNG</button>
+        <button class="btn ghost" id="reset">New image</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Powered by <a href="https://github.com/sepandhaghighi/pixora" target="_blank" rel="noopener">pixora</a> <span id="ver"></span>
+    · <a href="/docs">API docs</a>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const drop = $('drop'), fileInput = $('file'), algoSel = $('algorithm'), algoDesc = $('algoDesc');
+  const sizeRange = $('sizeRange'), sizeNum = $('sizeNum'), gray = $('grayscale');
+  const errorBox = $('error'), results = $('results'), busy = $('busy');
+  const origImg = $('origImg'), outImg = $('outImg'), downloadBtn = $('download');
+
+  let config = { max_upload_mb: 10, max_pixel_size: 256 };
+  let descriptions = {};
+  let currentFile = null, outBlob = null, outUrl = null, origUrl = null;
+  let debounce = null, controller = null;
+
+  const fmtBytes = (b) => {
+    if (b < 1024) return b + ' B';
+    const k = 1024, units = ['KB', 'MB', 'GB'];
+    let i = -1; do { b /= k; i++; } while (b >= k && i < units.length - 1);
+    return b.toFixed(b < 10 ? 2 : 1) + ' ' + units[i];
+  };
+  const showError = (msg) => { errorBox.textContent = msg; errorBox.hidden = !msg; };
+
+  fetch('/algorithms').then(r => r.json()).then(cfg => {
+    config = cfg;
+    cfg.algorithms.forEach(a => {
+      descriptions[a.id] = a.description;
+      algoSel.add(new Option(a.id, a.id, a.id === cfg.default, a.id === cfg.default));
+    });
+    algoDesc.textContent = descriptions[algoSel.value] || '';
+    sizeNum.max = cfg.max_pixel_size;
+    $('limits').textContent = `PNG, JPEG, WebP, GIF or BMP · up to ${cfg.max_upload_mb}MB, ${cfg.max_megapixels} megapixels`;
+    $('ver').textContent = 'v' + cfg.pixora_version;
+  }).catch(() => showError('Could not load algorithms from the server.'));
+
+  function setFile(file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { showError('Please choose an image file.'); return; }
+    if (file.size > config.max_upload_mb * 1024 * 1024) { showError(`File is larger than ${config.max_upload_mb}MB.`); return; }
+    currentFile = file;
+    if (origUrl) URL.revokeObjectURL(origUrl);
+    origUrl = URL.createObjectURL(file);
+    origImg.onload = () => { $('origDims').textContent = origImg.naturalWidth + ' × ' + origImg.naturalHeight; };
+    origImg.src = origUrl;
+    $('origName').textContent = file.name || 'pasted image';
+    $('origSize').textContent = fmtBytes(file.size);
+    results.hidden = false;
+    run();
+  }
+
+  async function run() {
+    if (!currentFile) return;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const signal = controller.signal;
+    showError('');
+    busy.hidden = false;
+    downloadBtn.disabled = true;
+    const form = new FormData();
+    form.append('upload', currentFile);
+    form.append('algorithm', algoSel.value);
+    form.append('pixel_size', sizeNum.value);
+    form.append('grayscale', gray.checked);
+    const started = performance.now();
+    try {
+      const res = await fetch('/pixelize', { method: 'POST', body: form, signal });
+      if (!res.ok) {
+        let msg = 'Pixelization failed (' + res.status + ')';
+        try { const j = await res.json(); if (j.error) msg = j.error; else if (j.detail) msg = JSON.stringify(j.detail); } catch {}
+        throw new Error(msg);
+      }
+      outBlob = await res.blob();
+      if (outUrl) URL.revokeObjectURL(outUrl);
+      outUrl = URL.createObjectURL(outBlob);
+      outImg.src = outUrl;
+      $('outSize').textContent = fmtBytes(outBlob.size);
+      $('timing').textContent = Math.round(performance.now() - started) + ' ms';
+      downloadBtn.disabled = false;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      showError(e.message);
+    } finally {
+      if (!signal.aborted) busy.hidden = true;
+    }
+  }
+
+  const schedule = () => { clearTimeout(debounce); debounce = setTimeout(run, 250); };
+
+  drop.addEventListener('click', () => fileInput.click());
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+  fileInput.addEventListener('change', () => { setFile(fileInput.files[0]); fileInput.value = ''; });
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => setFile(e.dataTransfer.files[0]));
+  document.addEventListener('paste', (e) => {
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (item) setFile(item.getAsFile());
+  });
+
+  algoSel.addEventListener('change', () => { algoDesc.textContent = descriptions[algoSel.value] || ''; schedule(); });
+  sizeRange.addEventListener('input', () => { sizeNum.value = sizeRange.value; schedule(); });
+  sizeNum.addEventListener('input', () => {
+    const v = Math.max(1, Math.min(config.max_pixel_size, parseInt(sizeNum.value, 10) || 1));
+    sizeRange.value = Math.min(v, sizeRange.max);
+    if (String(v) === sizeNum.value) schedule();
+  });
+  sizeNum.addEventListener('change', () => {
+    sizeNum.value = Math.max(1, Math.min(config.max_pixel_size, parseInt(sizeNum.value, 10) || 1));
+    schedule();
+  });
+  gray.addEventListener('change', schedule);
+
+  downloadBtn.addEventListener('click', () => {
+    if (!outBlob) return;
+    const base = (currentFile.name || 'image').replace(/\.[^.]+$/, '');
+    const a = document.createElement('a');
+    a.href = outUrl;
+    a.download = `${base}-pixel-${algoSel.value}-${sizeNum.value}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  $('reset').addEventListener('click', () => {
+    currentFile = null; outBlob = null; results.hidden = true; showError(''); fileInput.click();
+  });
+})();
+</script>
+</body>
+</html>
