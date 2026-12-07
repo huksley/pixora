@@ -3,7 +3,7 @@ name = "pixora-web"
 version = "0.1.0"
 description = "Web UI and HTTP API for converting images into pixel art with pixora"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "pixora>=0.4",
     "fastapi>=0.115",
